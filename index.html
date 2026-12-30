@@ -386,20 +386,19 @@ input::placeholder{ color:var(--text-2); }
 .visually-hidden{ position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); }
 [data-view]{ display:none; }
 [data-view].is-active{ display:flex; flex-direction:column; }
-<style>
 .feature-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:12px 0}.feature-stat{background:var(--bg-2);border:1px solid var(--line);border-radius:14px;padding:13px}.feature-stat b{display:block;font-size:18px;margin-bottom:3px}.feature-stat span{font-size:11px;color:var(--text-2)}
 .feature-chip{flex:0 0 auto;border:1px solid var(--line);background:var(--bg-2);color:var(--text-1);border-radius:999px;padding:7px 10px;font:600 11.5px var(--sans);cursor:pointer}.feature-chip.active{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .feature-tools{display:flex;gap:7px;overflow-x:auto;padding-bottom:8px;scrollbar-width:none}.feature-tools::-webkit-scrollbar{display:none}.favorite-mark{color:var(--amber)}.archive-mark{color:var(--text-2);font-size:10px}
 .markdown-preview{line-height:1.65;font-size:14px;color:var(--text-1)}.markdown-preview h1,.markdown-preview h2,.markdown-preview h3{color:var(--text-0);margin:12px 0 6px}.markdown-preview code{font-family:var(--mono);background:var(--bg-3);padding:2px 5px;border-radius:5px}
 [data-theme="light"]{--bg-0:#f4f7f8;--bg-1:#fff;--bg-2:#edf2f4;--bg-3:#e5ecef;--line:#cbd7dc;--line-soft:#dce5e8;--text-0:#122027;--text-1:#40545d;--text-2:#71848c;--accent-ink:#06352e}
-</style><style>
+
 .totp-box{margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg-3)}
 .totp-live{display:flex;align-items:center;gap:12px}.totp-code{font:700 24px var(--mono);letter-spacing:.12em;color:var(--accent);min-width:100px}
 .totp-ring{width:36px;height:36px;position:relative}.totp-ring svg{width:36px;height:36px;transform:rotate(-90deg)}.totp-ring circle{fill:none;stroke-width:3}.totp-ring .track{stroke:var(--line)}.totp-ring .progress{stroke:var(--accent);stroke-linecap:round}.totp-ring span{position:absolute;inset:0;display:grid;place-items:center;font:700 9px var(--mono)}
 .totp-small .totp-code{font-size:18px;min-width:90px}.totp-small .totp-ring{width:30px;height:30px}.totp-small .totp-ring svg{width:30px;height:30px}
 </style></head><body><div id="app"></div>
 <div class="toast-stack" id="toastStack"></div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.min.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0" crossorigin="anonymous"></script>
 
 <script>
 /* =========================================================================
@@ -667,8 +666,9 @@ AV.cloud = (() => {
   async function syncAfterLogin(hasLocal){const s=await getSession();if(!s)return 'no-session';const remote=await getCloudRow(s.user.id);if(remote?.vault_meta){if(hasLocal){const useCloud=confirm('Ein Cloud-Tresor wurde gefunden.\n\nOK = Cloud-Tresor auf dieses Gerät laden (lokaler Stand wird ersetzt).\nAbbrechen = Lokalen Tresor behalten und in die Cloud hochladen.');if(useCloud)AV.store.saveMeta(remote.vault_meta);else await push()}else AV.store.saveMeta(remote.vault_meta);return 'restored'}if(hasLocal){await push();return 'uploaded'}return 'empty'}
   async function signIn(email,password){if(!client)throw new Error('Supabase-SDK nicht geladen. Prüfe deine Internetverbindung.');const {data,error}=await client.auth.signInWithPassword({email,password});if(error)throw error;return data}
   async function signUp(email,password){if(!client)throw new Error('Supabase-SDK nicht geladen. Prüfe deine Internetverbindung.');const {data,error}=await client.auth.signUp({email,password});if(error)throw error;return data}
+  async function deleteBackup(){const s=await getSession();if(!s)throw new Error('Bitte zuerst anmelden.');const {error}=await client.from('auron_vault_cloud').delete().eq('user_id',s.user.id);if(error)throw error;localStorage.removeItem('auron_vault_cloud_synced_at');localStorage.removeItem('auron_vault_cloud_dirty');return true}
   async function signOut(){if(!client)return;const {error}=await client.auth.signOut();if(error)throw error}
-  return {client,getSession,getCloudRow,push,startupSync,syncAfterLogin,signIn,signUp,signOut,user};
+  return {client,getSession,getCloudRow,push,startupSync,syncAfterLogin,signIn,signUp,signOut,deleteBackup,user};
 })();
 
 // Queue every metadata change (including recovery settings) for encrypted cloud sync.
@@ -686,7 +686,7 @@ AV.store.saveMeta=function(meta){
 function openCloudAccess(){
   const overlay=el('div',{class:'overlay'}),sheet=el('div',{class:'sheet'});
   sheet.appendChild(el('div',{style:'display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;'},[el('h3',{style:'font-size:18px;'},['Cloud-Tresor']),el('button',{class:'btn btn-icon btn-secondary',html:svgIcon('x',16),onclick:()=>overlay.remove()})]));
-  sheet.appendChild(el('div',{class:'alert alert-info',style:'margin-bottom:16px;'},[el('div',{html:svgIcon('shield',16)}),el('div',{},['Optionales Supabase-Konto. Deine Passwörter werden vor dem Upload auf diesem Gerät verschlüsselt. Supabase erhält nur den verschlüsselten Tresor.'])]));
+  sheet.appendChild(el('div',{class:'alert alert-info',style:'margin-bottom:16px;'},[el('div',{html:svgIcon('shield',16)}),el('div',{},['Optionales Supabase-Konto: Es synchronisiert deinen verschlüsselten Tresor zwischen Geräten. Ohne Konto bleibt alles lokal. Nach Anmeldung wird dein bestehender Tresor hochgeladen oder eine vorhandene Cloud-Sicherung geladen.'])]));
   const email=el('input',{type:'email',autocomplete:'email',placeholder:'E-Mail-Adresse'}),password=el('input',{type:'password',autocomplete:'current-password',placeholder:'Kontopasswort (mindestens 8 Zeichen)'});
   sheet.appendChild(el('div',{class:'field'},[el('label',{},['E-Mail']),email]));sheet.appendChild(el('div',{class:'field'},[el('label',{},['Kontopasswort']),password]));
   const status=el('p',{style:'font-size:12px;color:var(--text-2);line-height:1.5;margin:0 0 12px;'},['Das Kontopasswort ist getrennt von deinen drei Tresor-Zugangsdaten.']);sheet.appendChild(status);
@@ -697,7 +697,7 @@ function openCloudAccess(){
 function cloudSettingsPanel(){
   const panel=el('div',{class:'panel'}),status=el('div',{style:'font-size:13px;color:var(--text-1);line-height:1.55;margin-bottom:12px;'},['Prüfe Cloud-Konto …']),actions=el('div',{class:'btn-row'}),connect=el('button',{class:'btn btn-primary btn-sm',style:'flex:1;'},['Konto verbinden']);
   connect.onclick=openCloudAccess;actions.appendChild(connect);panel.append(status,actions);
-  (async()=>{try{const u=await AV.cloud.user();if(u){status.textContent='Verbunden als '+u.email+'. Änderungen werden nach lokaler Verschlüsselung automatisch gesichert.';connect.textContent='Konto wechseln';const sync=el('button',{class:'btn btn-secondary btn-sm',style:'flex:1;'},['Jetzt synchronisieren']);sync.onclick=async()=>{sync.disabled=true;sync.textContent='Synchronisiere …';try{await AV.cloud.push();toast('Cloud-Backup aktualisiert','ok')}catch(e){toast('Cloud-Sync fehlgeschlagen: '+e.message,'danger')}finally{sync.disabled=false;sync.textContent='Jetzt synchronisieren'}};const out=el('button',{class:'btn btn-secondary btn-sm',style:'flex:1;'},['Abmelden']);out.onclick=async()=>{try{await AV.cloud.signOut();toast('Cloud-Konto abgemeldet');goTo('dashboard')}catch(e){toast(e.message,'danger')}};actions.append(sync,out)}else status.textContent='Nicht verbunden. Ohne Konto bleibt dein Tresor ausschließlich auf diesem Gerät.'}catch(e){status.textContent='Cloud-Status nicht verfügbar: '+e.message}})();return panel;
+  (async()=>{try{const u=await AV.cloud.user();if(u){status.textContent='Verbunden als '+u.email+'. Änderungen werden nach lokaler Verschlüsselung automatisch gesichert.';connect.textContent='Konto wechseln';const sync=el('button',{class:'btn btn-secondary btn-sm',style:'flex:1;'},['Jetzt synchronisieren']);sync.onclick=async()=>{sync.disabled=true;sync.textContent='Synchronisiere …';try{await AV.cloud.push();toast('Cloud-Backup aktualisiert','ok')}catch(e){toast('Cloud-Sync fehlgeschlagen: '+e.message,'danger')}finally{sync.disabled=false;sync.textContent='Jetzt synchronisieren'}};const out=el('button',{class:'btn btn-secondary btn-sm',style:'flex:1;'},['Abmelden']);out.onclick=async()=>{try{await AV.cloud.signOut();toast('Cloud-Konto abgemeldet');goTo('dashboard')}catch(e){toast(e.message,'danger')}};actions.append(sync,out);const del=el('button',{class:'btn btn-danger-outline btn-sm',style:'width:100%;margin-top:10px;'},['Cloud-Sicherung löschen']);del.onclick=async()=>{if(!confirm('Wirklich die verschlüsselte Cloud-Sicherung dieses Kontos löschen? Dein lokaler Tresor auf diesem Gerät bleibt erhalten.'))return;del.disabled=true;try{await AV.cloud.deleteBackup();status.textContent='Cloud-Sicherung gelöscht. Dein lokaler Tresor und das Cloud-Konto bleiben bestehen.';toast('Cloud-Sicherung gelöscht','ok')}catch(e){toast('Löschen fehlgeschlagen: '+e.message,'danger')}finally{del.disabled=false}};panel.appendChild(del)}else status.textContent='Nicht verbunden. Ohne Konto bleibt dein Tresor ausschließlich auf diesem Gerät.'}catch(e){status.textContent='Cloud-Status nicht verfügbar: '+e.message}})();return panel;
 }
 
 /* ---------------------------------------------------------------------
