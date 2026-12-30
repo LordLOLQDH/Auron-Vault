@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, viewport-fit=cover">
 <title>Auron Vault</title>
-<meta name="description" content="Auron Vault — lokaler, verschlüsselter Passwort-Tresor und Notizen. Keine Server."><link rel="manifest" href="./manifest.json">
+<meta name="description" content="Auron Vault — lokaler, verschlüsselter Passwort-Tresor und Notizen. mit optionaler Cloud-Synchronisierung."><link rel="manifest" href="./manifest.json">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%235EEAD4'/%3E%3Cstop offset='1' stop-color='%23818CF8'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M50 6 L90 24 V50 C90 74 72 90 50 96 C28 90 10 74 10 50 V24 Z' fill='url(%23g)'/%3E%3C/svg%3E">
 <style>
 :root{
@@ -404,8 +404,8 @@ input::placeholder{ color:var(--text-2); }
 <script>
 /* =========================================================================
    AURON VAULT — Lokaler, verschlüsselter Passwort-Manager
-   100% Client-seitig. Keine Netzwerk-Requests. Keine Analytics.
-   Alle Daten verbleiben ausschließlich in localStorage des Browsers.
+   Local-first. Optionale verschlüsselte Supabase-Synchronisierung.
+   Ohne verbundenes Konto verbleiben alle Daten ausschließlich lokal.
    ========================================================================= */
 
 const AV = {}; // Namespace
@@ -618,7 +618,7 @@ AV.strength = (pw) => {
    STORAGE LAYER
    AV.KEYS.VAULT_META enthält ausschließlich verschlüsselte / gehashte Daten
    plus unkritische Metadaten (Vault-Name, Erstellungsdatum, Modus).
-   Nichts davon verlässt jemals den Browser (kein fetch/XHR im gesamten Code).
+   Der lokale Speicher enthält den verschlüsselten Tresor; optional wird dieser Container verschlüsselt synchronisiert.
 --------------------------------------------------------------------- */
 AV.store = {
   loadMeta(){
@@ -650,12 +650,25 @@ AV.cloud = (() => {
   async function getSession(){if(!client)return null;const {data,error}=await client.auth.getSession();if(error)throw error;return data.session||null}
   async function user(){const s=await getSession();return s?.user||null}
   async function getCloudRow(userId){const {data,error}=await client.from('auron_vault_cloud').select('vault_meta,updated_at').eq('user_id',userId).maybeSingle();if(error)throw error;return data}
-  async function push(){const s=await getSession(),meta=AV.store.loadMeta();if(!s||!meta)return false;const {error}=await client.from('auron_vault_cloud').upsert({user_id:s.user.id,vault_meta:meta,schema_version:1,updated_at:new Date().toISOString()},{onConflict:'user_id'});if(error)throw error;return true}
+  async function push(){const s=await getSession(),meta=AV.store.loadMeta();if(!s||!meta)return false;const syncedAt=new Date().toISOString();const {error}=await client.from('auron_vault_cloud').upsert({user_id:s.user.id,vault_meta:meta,schema_version:1,updated_at:syncedAt},{onConflict:'user_id'});if(error)throw error;localStorage.setItem('auron_vault_cloud_synced_at',syncedAt);localStorage.removeItem('auron_vault_cloud_dirty');return true}
+  async function startupSync(){
+    const s=await getSession();if(!s)return;
+    const remote=await getCloudRow(s.user.id),local=AV.store.loadMeta();
+    if(!remote?.vault_meta){if(local)await push();return}
+    if(!local){AV.store.saveMeta(remote.vault_meta);localStorage.setItem('auron_vault_cloud_synced_at',remote.updated_at||new Date().toISOString());localStorage.removeItem('auron_vault_cloud_dirty');return}
+    if(localStorage.getItem('auron_vault_cloud_dirty')==='1'){await push();return}
+    const last=Date.parse(localStorage.getItem('auron_vault_cloud_synced_at')||'1970-01-01T00:00:00Z');
+    if(Date.parse(remote.updated_at||'')>last){
+      const useCloud=confirm('Eine neuere Cloud-Sicherung wurde gefunden.\n\nOK = Neuere Cloud-Version laden.\nAbbrechen = Dieses Gerät behalten und in die Cloud hochladen.');
+      if(useCloud){AV.store.saveMeta(remote.vault_meta);localStorage.setItem('auron_vault_cloud_synced_at',remote.updated_at);localStorage.removeItem('auron_vault_cloud_dirty')}
+      else await push();
+    }
+  }
   async function syncAfterLogin(hasLocal){const s=await getSession();if(!s)return 'no-session';const remote=await getCloudRow(s.user.id);if(remote?.vault_meta){if(hasLocal){const useCloud=confirm('Ein Cloud-Tresor wurde gefunden.\n\nOK = Cloud-Tresor auf dieses Gerät laden (lokaler Stand wird ersetzt).\nAbbrechen = Lokalen Tresor behalten und in die Cloud hochladen.');if(useCloud)AV.store.saveMeta(remote.vault_meta);else await push()}else AV.store.saveMeta(remote.vault_meta);return 'restored'}if(hasLocal){await push();return 'uploaded'}return 'empty'}
   async function signIn(email,password){if(!client)throw new Error('Supabase-SDK nicht geladen. Prüfe deine Internetverbindung.');const {data,error}=await client.auth.signInWithPassword({email,password});if(error)throw error;return data}
   async function signUp(email,password){if(!client)throw new Error('Supabase-SDK nicht geladen. Prüfe deine Internetverbindung.');const {data,error}=await client.auth.signUp({email,password});if(error)throw error;return data}
   async function signOut(){if(!client)return;const {error}=await client.auth.signOut();if(error)throw error}
-  return {client,getSession,getCloudRow,push,syncAfterLogin,signIn,signUp,signOut,user};
+  return {client,getSession,getCloudRow,push,startupSync,syncAfterLogin,signIn,signUp,signOut,user};
 })();
 
 // Queue every metadata change (including recovery settings) for encrypted cloud sync.
@@ -664,6 +677,7 @@ const auronLocalSaveMeta=AV.store.saveMeta.bind(AV.store);
 AV.store.saveMeta=function(meta){
   auronLocalSaveMeta(meta);
   if(AV.cloud?.client){
+    localStorage.setItem('auron_vault_cloud_dirty','1');
     clearTimeout(auronCloudSyncTimer);
     auronCloudSyncTimer=setTimeout(()=>AV.cloud.push().catch(e=>console.warn('Auron Cloud-Sync:',e)),450);
   }
@@ -849,12 +863,12 @@ AV.views.welcome = () => {
     el('div',{class:'brand-icon', style:'width:60px;height:60px;border-radius:18px;margin-bottom:22px;'},[]),
     el('h1',{style:'font-size:30px; line-height:1.15; margin-bottom:12px;'},['Dein Tresor.\nNur deiner.']),
     el('p',{style:'color:var(--text-1); font-size:15px; line-height:1.6; margin-bottom:26px;'},[
-      'Auron Vault verschlüsselt deine Passwörter direkt auf diesem Gerät — mehrschichtig, ohne Konto, ohne Server. Nichts verlässt jemals deinen Browser.'
+      'Auron Vault verschlüsselt deine Passwörter direkt auf diesem Gerät — mehrschichtig. Optional kannst du den verschlüsselten Tresor zwischen Geräten synchronisieren.'
     ]),
     el('div',{class:'card', style:'padding:16px 18px; margin-bottom:24px;'},[
       featureRow('shield','Mehrschichtige Verschlüsselung','PBKDF2 + kombinierter Drei-Faktor-Schlüssel + AES-256-GCM'),
       featureRow('lock','Drei Faktoren zum Entsperren','Master-Passwort, Codename und Sicherheits-PIN'),
-      featureRow('globe','100% lokal','Keine Weitergabe an Dritte oder Zweite — nur lokaler Browser-Speicher'),
+      featureRow('globe','Lokal oder Cloud','Standardmäßig lokal; optional verschlüsselte Synchronisierung über Supabase.'),
     ]),
   ]));
   s.appendChild(el('button',{class:'btn btn-primary', onclick:()=>goTo('setupVaultName')},['Tresor erstellen']));
@@ -1737,7 +1751,7 @@ function vaultTabView(){
     c.appendChild(el('div',{class:'empty-state'},[
       el('div',{html:svgIcon('key',34)}),
       el('h3',{},['Noch keine Einträge']),
-      el('p',{},['Füge dein erstes Passwort hinzu — verschlüsselt gespeichert, nur lokal auf diesem Gerät.'])
+      el('p',{},['Füge dein erstes Passwort hinzu — verschlüsselt auf diesem Gerät gespeichert und optional automatisch synchronisiert.'])
     ]));
   } else {
     entries.slice().sort((a,b)=>a.title.localeCompare(b.title)).forEach(entry=>{
@@ -3011,7 +3025,7 @@ const _goToOriginal=window.goTo; window.goTo=function(route){const x=_goToOrigin
 /* =========================================================================
    BOOTSTRAP
    ========================================================================= */
-(async()=>{try{const session=await AV.cloud.getSession();if(session&&!AV.store.exists()){const remote=await AV.cloud.getCloudRow(session.user.id);if(remote?.vault_meta)AV.store.saveMeta(remote.vault_meta)}}catch(e){console.warn('Auron Cloud-Startprüfung:',e)}render()})();
+(async()=>{try{await AV.cloud.startupSync()}catch(e){console.warn('Auron Cloud-Startprüfung:',e)}render()})();
 if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));}
 </script>
 <script src="./totp.js?v=2"></script>
