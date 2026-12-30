@@ -658,6 +658,17 @@ AV.cloud = (() => {
   return {client,getSession,getCloudRow,push,syncAfterLogin,signIn,signUp,signOut,user};
 })();
 
+// Queue every metadata change (including recovery settings) for encrypted cloud sync.
+let auronCloudSyncTimer=null;
+const auronLocalSaveMeta=AV.store.saveMeta.bind(AV.store);
+AV.store.saveMeta=function(meta){
+  auronLocalSaveMeta(meta);
+  if(AV.cloud?.client){
+    clearTimeout(auronCloudSyncTimer);
+    auronCloudSyncTimer=setTimeout(()=>AV.cloud.push().catch(e=>console.warn('Auron Cloud-Sync:',e)),450);
+  }
+};
+
 function openCloudAccess(){
   const overlay=el('div',{class:'overlay'}),sheet=el('div',{class:'sheet'});
   sheet.appendChild(el('div',{style:'display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;'},[el('h3',{style:'font-size:18px;'},['Cloud-Tresor']),el('button',{class:'btn btn-icon btn-secondary',html:svgIcon('x',16),onclick:()=>overlay.remove()})]));
@@ -1146,7 +1157,6 @@ async function createVault(){
       lastRotationNotice: null,
     };
     AV.store.saveMeta(meta);
-    try{ await AV.cloud.push(); }catch(syncError){ console.warn('Auron Cloud-Sync:',syncError); }
 
     AV.state.session.vaultKey = vaultKey;
     AV.state.session.entries = [];
@@ -1627,7 +1637,6 @@ async function persistVault(){
   const encryptedVault = await AV.crypto.aesEncrypt(AV.state.session.vaultKey, payload);
   meta.encryptedVault = encryptedVault;
   AV.store.saveMeta(meta);
-  try{ await AV.cloud.push(); }catch(e){ console.warn('Auron Cloud-Sync fehlgeschlagen:',e); toast('Lokal gespeichert · Cloud-Sync fehlgeschlagen','danger'); }
 }
 
 function logout(){
