@@ -399,6 +399,7 @@ input::placeholder{ color:var(--text-2); }
 .totp-small .totp-code{font-size:18px;min-width:90px}.totp-small .totp-ring{width:30px;height:30px}.totp-small .totp-ring svg{width:30px;height:30px}
 </style></head><body><div id="app"></div>
 <div class="toast-stack" id="toastStack"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.min.js" crossorigin="anonymous"></script>
 
 <script>
 /* =========================================================================
@@ -638,6 +639,43 @@ AV.store = {
 };
 
 /* ---------------------------------------------------------------------
+   OPTIONAL CLOUD BACKEND — client-side encrypted vault sync
+--------------------------------------------------------------------- */
+AV.cloud = (() => {
+  const URL = 'https://eopvkwhcgznvubesaszv.supabase.co';
+  const KEY = 'sb_publishable_d3hVgDqwTuB63BtfumPwoQ_ngy2ig_c';
+  const client = window.supabase?.createClient ? window.supabase.createClient(URL,KEY,{
+    auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}
+  }) : null;
+  async function getSession(){if(!client)return null;const {data,error}=await client.auth.getSession();if(error)throw error;return data.session||null}
+  async function user(){const s=await getSession();return s?.user||null}
+  async function getCloudRow(userId){const {data,error}=await client.from('auron_vault_cloud').select('vault_meta,updated_at').eq('user_id',userId).maybeSingle();if(error)throw error;return data}
+  async function push(){const s=await getSession(),meta=AV.store.loadMeta();if(!s||!meta)return false;const {error}=await client.from('auron_vault_cloud').upsert({user_id:s.user.id,vault_meta:meta,schema_version:1,updated_at:new Date().toISOString()},{onConflict:'user_id'});if(error)throw error;return true}
+  async function syncAfterLogin(hasLocal){const s=await getSession();if(!s)return 'no-session';const remote=await getCloudRow(s.user.id);if(remote?.vault_meta){if(hasLocal){const useCloud=confirm('Ein Cloud-Tresor wurde gefunden.\n\nOK = Cloud-Tresor auf dieses Gerät laden (lokaler Stand wird ersetzt).\nAbbrechen = Lokalen Tresor behalten und in die Cloud hochladen.');if(useCloud)AV.store.saveMeta(remote.vault_meta);else await push()}else AV.store.saveMeta(remote.vault_meta);return 'restored'}if(hasLocal){await push();return 'uploaded'}return 'empty'}
+  async function signIn(email,password){if(!client)throw new Error('Supabase-SDK nicht geladen. Prüfe deine Internetverbindung.');const {data,error}=await client.auth.signInWithPassword({email,password});if(error)throw error;return data}
+  async function signUp(email,password){if(!client)throw new Error('Supabase-SDK nicht geladen. Prüfe deine Internetverbindung.');const {data,error}=await client.auth.signUp({email,password});if(error)throw error;return data}
+  async function signOut(){if(!client)return;const {error}=await client.auth.signOut();if(error)throw error}
+  return {client,getSession,getCloudRow,push,syncAfterLogin,signIn,signUp,signOut,user};
+})();
+
+function openCloudAccess(){
+  const overlay=el('div',{class:'overlay'}),sheet=el('div',{class:'sheet'});
+  sheet.appendChild(el('div',{style:'display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;'},[el('h3',{style:'font-size:18px;'},['Cloud-Tresor']),el('button',{class:'btn btn-icon btn-secondary',html:svgIcon('x',16),onclick:()=>overlay.remove()})]));
+  sheet.appendChild(el('div',{class:'alert alert-info',style:'margin-bottom:16px;'},[el('div',{html:svgIcon('shield',16)}),el('div',{},['Optionales Supabase-Konto. Deine Passwörter werden vor dem Upload auf diesem Gerät verschlüsselt. Supabase erhält nur den verschlüsselten Tresor.'])]));
+  const email=el('input',{type:'email',autocomplete:'email',placeholder:'E-Mail-Adresse'}),password=el('input',{type:'password',autocomplete:'current-password',placeholder:'Kontopasswort (mindestens 8 Zeichen)'});
+  sheet.appendChild(el('div',{class:'field'},[el('label',{},['E-Mail']),email]));sheet.appendChild(el('div',{class:'field'},[el('label',{},['Kontopasswort']),password]));
+  const status=el('p',{style:'font-size:12px;color:var(--text-2);line-height:1.5;margin:0 0 12px;'},['Das Kontopasswort ist getrennt von deinen drei Tresor-Zugangsdaten.']);sheet.appendChild(status);
+  const login=el('button',{class:'btn btn-primary',style:'margin-bottom:8px;'},['Anmelden & synchronisieren']),signup=el('button',{class:'btn btn-secondary'},['Konto erstellen']);
+  async function run(mode){const mail=email.value.trim(),pass=password.value;if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)||pass.length<8){status.textContent='Bitte gültige E-Mail und Kontopasswort mit mindestens 8 Zeichen eingeben.';return}login.disabled=signup.disabled=true;status.textContent='Verbinde mit Supabase …';try{const data=mode==='signup'?await AV.cloud.signUp(mail,pass):await AV.cloud.signIn(mail,pass);if(!data.session){status.textContent='Bitte bestätige zuerst deine E-Mail-Adresse. Danach kannst du dich hier anmelden.';login.disabled=signup.disabled=false;return}const result=await AV.cloud.syncAfterLogin(AV.store.exists());overlay.remove();if(result==='empty'&&!AV.store.exists()){toast('Konto verbunden. Erstelle jetzt deinen Tresor.','ok');goTo('welcome')}else{toast(result==='uploaded'?'Lokaler Tresor wurde verschlüsselt hochgeladen.':'Cloud-Synchronisierung verbunden.','ok');if(AV.store.exists())goTo('login');else goTo('welcome')}}catch(e){status.textContent=e.message||'Verbindung fehlgeschlagen.';login.disabled=signup.disabled=false}}
+  login.onclick=()=>run('login');signup.onclick=()=>run('signup');sheet.append(login,signup);overlay.appendChild(sheet);overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove()});document.body.appendChild(overlay);
+}
+function cloudSettingsPanel(){
+  const panel=el('div',{class:'panel'}),status=el('div',{style:'font-size:13px;color:var(--text-1);line-height:1.55;margin-bottom:12px;'},['Prüfe Cloud-Konto …']),actions=el('div',{class:'btn-row'}),connect=el('button',{class:'btn btn-primary btn-sm',style:'flex:1;'},['Konto verbinden']);
+  connect.onclick=openCloudAccess;actions.appendChild(connect);panel.append(status,actions);
+  (async()=>{try{const u=await AV.cloud.user();if(u){status.textContent='Verbunden als '+u.email+'. Änderungen werden nach lokaler Verschlüsselung automatisch gesichert.';connect.textContent='Konto wechseln';const sync=el('button',{class:'btn btn-secondary btn-sm',style:'flex:1;'},['Jetzt synchronisieren']);sync.onclick=async()=>{sync.disabled=true;sync.textContent='Synchronisiere …';try{await AV.cloud.push();toast('Cloud-Backup aktualisiert','ok')}catch(e){toast('Cloud-Sync fehlgeschlagen: '+e.message,'danger')}finally{sync.disabled=false;sync.textContent='Jetzt synchronisieren'}};const out=el('button',{class:'btn btn-secondary btn-sm',style:'flex:1;'},['Abmelden']);out.onclick=async()=>{try{await AV.cloud.signOut();toast('Cloud-Konto abgemeldet');goTo('dashboard')}catch(e){toast(e.message,'danger')}};actions.append(sync,out)}else status.textContent='Nicht verbunden. Ohne Konto bleibt dein Tresor ausschließlich auf diesem Gerät.'}catch(e){status.textContent='Cloud-Status nicht verfügbar: '+e.message}})();return panel;
+}
+
+/* ---------------------------------------------------------------------
    APP STATE (in-memory only für sensible Laufzeitdaten)
 --------------------------------------------------------------------- */
 AV.state = {
@@ -809,7 +847,8 @@ AV.views.welcome = () => {
     ]),
   ]));
   s.appendChild(el('button',{class:'btn btn-primary', onclick:()=>goTo('setupVaultName')},['Tresor erstellen']));
-  s.appendChild(el('p',{class:'footer-note'},['Läuft vollständig client-seitig auf GitHub Pages. Beim Löschen des Browser-Speichers gehen alle Daten unwiderruflich verloren.']));
+  s.appendChild(el('button',{class:'btn btn-secondary',style:'margin-top:10px;',onclick:openCloudAccess},['Cloud-Tresor laden / Konto verbinden']));
+  s.appendChild(el('p',{class:'footer-note'},['Ohne Cloud-Konto bleiben alle Daten lokal. Mit optionalem Konto wird nur der verschlüsselte Tresor synchronisiert.']));
   return s;
 };
 function featureRow(icon,title,desc){
@@ -1107,6 +1146,7 @@ async function createVault(){
       lastRotationNotice: null,
     };
     AV.store.saveMeta(meta);
+    try{ await AV.cloud.push(); }catch(syncError){ console.warn('Auron Cloud-Sync:',syncError); }
 
     AV.state.session.vaultKey = vaultKey;
     AV.state.session.entries = [];
@@ -1587,6 +1627,7 @@ async function persistVault(){
   const encryptedVault = await AV.crypto.aesEncrypt(AV.state.session.vaultKey, payload);
   meta.encryptedVault = encryptedVault;
   AV.store.saveMeta(meta);
+  try{ await AV.cloud.push(); }catch(e){ console.warn('Auron Cloud-Sync fehlgeschlagen:',e); toast('Lokal gespeichert · Cloud-Sync fehlgeschlagen','danger'); }
 }
 
 function logout(){
@@ -2780,7 +2821,7 @@ function featureSettings(){
  const mb=el('button',{class:'btn btn-secondary btn-sm'},['Markdown']);mb.onclick=()=>{const x=AV.state.session.notes.map(n=>'# '+n.title+'\\n\\n'+n.content).join('\\n\\n---\\n\\n');const b=new Blob([x],{type:'text/markdown'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='auron-notizen.md';a.click()};dp.appendChild(el('div',{class:'settings-row'},[el('div',{class:'settings-row-text'},[el('b',{},['Notizen exportieren']),el('span',{},['Aktive Notizen als Markdown-Datei exportieren.'])]),mb]));c.appendChild(dp);
  c.appendChild(el('div',{class:'section-title'},['Sicherheitsmodus']));
  const a=modeCard('secure','shield','Sicherer Modus','Normale Nutzung, empfohlen.',['Manuelle Abmeldung','Konto bleibt bei Fehlversuchen erhalten'],m.mode==='secure'),b=modeCard('extreme','zap','Extremer Modus','Maximale Sicherheit.',['Auto-Logout bei Tab-Wechsel / Bildschirmsperre','Konto löscht sich nach 5 Fehlversuchen'],m.mode==='extreme',true);[a,b].forEach(x=>x.el.onclick=()=>{m.mode=x.value;AV.store.saveMeta(m);goTo('dashboard')});c.appendChild(a.el);c.appendChild(b.el);
- c.appendChild(notificationsSettings());
+ c.appendChild(el('div',{class:'section-title'},['Supabase Cloud-Tresor']));c.appendChild(cloudSettingsPanel());c.appendChild(notificationsSettings());
  c.appendChild(el('div',{class:'section-title',style:'color:var(--danger);'},['Notfallbereich']));c.appendChild(el('button',{class:'btn btn-danger',onclick:openEmergencyDeleteFlow},[el('span',{html:svgIcon('alertTriangle',16)}),' Konto & alle Daten unwiderruflich löschen']));
  return c
 }
@@ -2961,7 +3002,7 @@ const _goToOriginal=window.goTo; window.goTo=function(route){const x=_goToOrigin
 /* =========================================================================
    BOOTSTRAP
    ========================================================================= */
-render();
+(async()=>{try{const session=await AV.cloud.getSession();if(session&&!AV.store.exists()){const remote=await AV.cloud.getCloudRow(session.user.id);if(remote?.vault_meta)AV.store.saveMeta(remote.vault_meta)}}catch(e){console.warn('Auron Cloud-Startprüfung:',e)}render()})();
 if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));}
 </script>
 <script src="./totp.js?v=2"></script>
