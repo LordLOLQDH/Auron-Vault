@@ -31,3 +31,13 @@ drop policy if exists "Auron users delete own cloud vault" on public.auron_vault
 create policy "Auron users delete own cloud vault"
   on public.auron_vault_cloud for delete to authenticated
   using ((select auth.uid()) = user_id);
+
+-- Anonymous Supabase sessions share the authenticated role; exclude them explicitly.
+drop policy if exists "Auron permanent accounts only" on public.auron_vault_cloud;
+create policy "Auron permanent accounts only"
+  on public.auron_vault_cloud
+  as restrictive
+  for all
+  to authenticated
+  using ((select (auth.jwt()->>'is_anonymous')::boolean) is false)
+  with check ((select (auth.jwt()->>'is_anonymous')::boolean) is false);
