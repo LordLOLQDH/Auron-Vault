@@ -531,7 +531,7 @@ AV.gen = (() => {
   const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // ohne I,O zur besseren Lesbarkeit
   const DIGITS = '0123456789';
 
-  function pick(str){ return str[Math.floor(Math.random()*str.length)]; }
+  function pick(str){ const limit=Math.floor(0x100000000/str.length)*str.length; const a=new Uint32Array(1); let n; do{crypto.getRandomValues(a);n=a[0]}while(n>=limit); return str[n%str.length]; }
   function randDigits(n){ let s=''; for(let i=0;i<n;i++) s+=pick(DIGITS); return s; }
   function randAlphaNum2(){ return pick(ALPHA) + pick(DIGITS); }
 
@@ -667,8 +667,9 @@ AV.cloud = (() => {
   async function signIn(email,password){if(!client)throw new Error('Supabase-SDK nicht geladen. Prüfe deine Internetverbindung.');const {data,error}=await client.auth.signInWithPassword({email,password});if(error)throw error;return data}
   async function signUp(email,password){if(!client)throw new Error('Supabase-SDK nicht geladen. Prüfe deine Internetverbindung.');const {data,error}=await client.auth.signUp({email,password});if(error)throw error;return data}
   async function deleteBackup(){const s=await getSession();if(!s)throw new Error('Bitte zuerst anmelden.');const {error}=await client.from('auron_vault_cloud').delete().eq('user_id',s.user.id);if(error)throw error;localStorage.removeItem('auron_vault_cloud_synced_at');localStorage.removeItem('auron_vault_cloud_dirty');return true}
+  async function deleteAccount(password){const s=await getSession();if(!s)throw new Error('Bitte zuerst anmelden.');const {data,error}=await client.functions.invoke('auron-delete-account',{body:{password,confirmation:'DELETE AURON VAULT ACCOUNT'}});if(error)throw error;if(data?.error)throw new Error(data.error);try{await client.auth.signOut({scope:'local'})}catch(e){}localStorage.removeItem('auron_vault_cloud_synced_at');localStorage.removeItem('auron_vault_cloud_dirty');return true}
   async function signOut(){if(!client)return;const {error}=await client.auth.signOut();if(error)throw error}
-  return {client,getSession,getCloudRow,push,startupSync,syncAfterLogin,signIn,signUp,signOut,deleteBackup,user};
+  return {client,getSession,getCloudRow,push,startupSync,syncAfterLogin,signIn,signUp,signOut,deleteBackup,deleteAccount,user};
 })();
 
 // Queue every metadata change (including recovery settings) for encrypted cloud sync.
@@ -697,7 +698,39 @@ function openCloudAccess(){
 function cloudSettingsPanel(){
   const panel=el('div',{class:'panel'}),status=el('div',{style:'font-size:13px;color:var(--text-1);line-height:1.55;margin-bottom:12px;'},['Prüfe Cloud-Konto …']),actions=el('div',{class:'btn-row'}),connect=el('button',{class:'btn btn-primary btn-sm',style:'flex:1;'},['Konto verbinden']);
   connect.onclick=openCloudAccess;actions.appendChild(connect);panel.append(status,actions);
-  (async()=>{try{const u=await AV.cloud.user();if(u){status.textContent='Verbunden als '+u.email+'. Änderungen werden nach lokaler Verschlüsselung automatisch gesichert.';connect.textContent='Konto wechseln';const sync=el('button',{class:'btn btn-secondary btn-sm',style:'flex:1;'},['Jetzt synchronisieren']);sync.onclick=async()=>{sync.disabled=true;sync.textContent='Synchronisiere …';try{await AV.cloud.push();toast('Cloud-Backup aktualisiert','ok')}catch(e){toast('Cloud-Sync fehlgeschlagen: '+e.message,'danger')}finally{sync.disabled=false;sync.textContent='Jetzt synchronisieren'}};const out=el('button',{class:'btn btn-secondary btn-sm',style:'flex:1;'},['Abmelden']);out.onclick=async()=>{try{await AV.cloud.signOut();toast('Cloud-Konto abgemeldet');goTo('dashboard')}catch(e){toast(e.message,'danger')}};actions.append(sync,out);const del=el('button',{class:'btn btn-danger-outline btn-sm',style:'width:100%;margin-top:10px;'},['Cloud-Sicherung löschen']);del.onclick=async()=>{if(!confirm('Wirklich die verschlüsselte Cloud-Sicherung dieses Kontos löschen? Dein lokaler Tresor auf diesem Gerät bleibt erhalten.'))return;del.disabled=true;try{await AV.cloud.deleteBackup();status.textContent='Cloud-Sicherung gelöscht. Dein lokaler Tresor und das Cloud-Konto bleiben bestehen.';toast('Cloud-Sicherung gelöscht','ok')}catch(e){toast('Löschen fehlgeschlagen: '+e.message,'danger')}finally{del.disabled=false}};panel.appendChild(del)}else status.textContent='Nicht verbunden. Ohne Konto bleibt dein Tresor ausschließlich auf diesem Gerät.'}catch(e){status.textContent='Cloud-Status nicht verfügbar: '+e.message}})();return panel;
+  (async()=>{try{const u=await AV.cloud.user();if(u){
+    status.textContent='Verbunden als '+u.email+'. Dein Tresor wird verschlüsselt synchronisiert. Das Backend-Konto kann hier auch vollständig gelöscht werden.';
+    connect.textContent='Konto wechseln';
+    const sync=el('button',{class:'btn btn-secondary btn-sm',style:'flex:1;'},['Jetzt synchronisieren']);
+    sync.onclick=async()=>{sync.disabled=true;sync.textContent='Synchronisiere …';try{await AV.cloud.push();toast('Cloud-Backup aktualisiert','ok')}catch(e){toast('Cloud-Sync fehlgeschlagen: '+e.message,'danger')}finally{sync.disabled=false;sync.textContent='Jetzt synchronisieren'}};
+    const out=el('button',{class:'btn btn-secondary btn-sm',style:'flex:1;'},['Abmelden']);
+    out.onclick=async()=>{try{await AV.cloud.signOut();toast('Cloud-Konto abgemeldet');goTo('dashboard')}catch(e){toast(e.message,'danger')}};
+    actions.append(sync,out);
+    const del=el('button',{class:'btn btn-danger-outline btn-sm',style:'width:100%;margin-top:10px;'},['Cloud-Sicherung löschen']);
+    del.onclick=async()=>{if(!confirm('Wirklich nur die verschlüsselte Cloud-Sicherung löschen? Dein lokaler Tresor und dein Supabase-Konto bleiben erhalten.'))return;del.disabled=true;try{await AV.cloud.deleteBackup();status.textContent='Cloud-Sicherung gelöscht. Dein lokaler Tresor und das Cloud-Konto bleiben bestehen.';toast('Cloud-Sicherung gelöscht','ok')}catch(e){toast('Löschen fehlgeschlagen: '+e.message,'danger')}finally{del.disabled=false}};
+    panel.appendChild(del);
+    const accountDel=el('button',{class:'btn btn-danger',style:'width:100%;margin-top:9px;'},['Supabase-Konto vollständig löschen']);
+    accountDel.onclick=()=>openCloudAccountDelete();
+    panel.appendChild(accountDel);
+  }else status.textContent='Nicht verbunden. Ohne Konto bleibt dein Tresor ausschließlich auf diesem Gerät.'}catch(e){status.textContent='Cloud-Status nicht verfügbar: '+e.message}})();return panel;
+}
+function openCloudAccountDelete(){
+  const overlay=el('div',{class:'overlay'}),sheet=el('div',{class:'sheet'});
+  sheet.appendChild(el('h3',{style:'font-size:18px;color:var(--danger);margin-bottom:10px;'},['Supabase-Konto endgültig löschen']));
+  sheet.appendChild(el('div',{class:'alert alert-danger',style:'margin-bottom:14px;'},[
+    el('div',{html:svgIcon('alertTriangle',16)}),
+    el('div',{},['Das löscht den Benutzer direkt aus Supabase Auth und entfernt damit auch die Cloud-Sicherung. Weil KDS-AI-v1 von mehreren Apps gemeinsam genutzt wird, funktioniert derselbe Login danach auch in anderen Apps dieses Projekts nicht mehr. Dein lokaler Tresor auf diesem Gerät bleibt erhalten.'])
+  ]));
+  const pass=el('input',{type:'password',autocomplete:'current-password',placeholder:'Kontopasswort zur erneuten Bestätigung'});
+  const phrase=el('input',{type:'text',class:'input-mono',placeholder:'DELETE AURON VAULT ACCOUNT'});
+  sheet.appendChild(el('div',{class:'field'},[el('label',{},['Kontopasswort']),pass]));
+  sheet.appendChild(el('div',{class:'field'},[el('label',{},['Bestätigungstext exakt eingeben']),phrase]));
+  const btn=el('button',{class:'btn btn-danger'},['Backend-Konto unwiderruflich löschen']);btn.disabled=true;
+  const check=()=>btn.disabled=!(pass.value.length>0&&phrase.value.trim()==='DELETE AURON VAULT ACCOUNT');
+  pass.addEventListener('input',check);phrase.addEventListener('input',check);
+  btn.onclick=async()=>{btn.disabled=true;btn.textContent='Prüfe Passwort und lösche Konto …';try{await AV.cloud.deleteAccount(pass.value);overlay.remove();toast('Supabase-Konto und Cloud-Daten gelöscht. Lokaler Tresor bleibt erhalten.','ok');goTo('dashboard')}catch(e){btn.disabled=false;btn.textContent='Backend-Konto unwiderruflich löschen';toast('Kontolöschung fehlgeschlagen: '+(e.message||'Unbekannter Fehler'),'danger')}};
+  sheet.append(btn,el('button',{class:'btn btn-ghost',style:'margin-top:8px;'},['Abbrechen']).also(b=>b.onclick=()=>overlay.remove()));
+  overlay.appendChild(sheet);overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove()});document.body.appendChild(overlay);
 }
 
 /* ---------------------------------------------------------------------
@@ -1730,6 +1763,49 @@ function tabBar(){
   return bar;
 }
 
+function openPasswordGenerator(){
+  const overlay=el('div',{class:'overlay'}),sheet=el('div',{class:'sheet'});
+  sheet.appendChild(el('h3',{style:'font-size:18px;margin-bottom:6px;'},['Passwortgenerator']));
+  sheet.appendChild(el('p',{style:'font-size:12px;color:var(--text-2);margin-bottom:16px;'},['Erzeugt lokal mit dem kryptografischen Zufallszahlengenerator deines Geräts.']));
+  const length=el('input',{type:'range',min:'12',max:'64',value:'24',style:'width:100%;accent-color:var(--accent)'});
+  const lenLabel=el('div',{class:'mono',style:'text-align:right;color:var(--accent);font-size:12px;'},['24 Zeichen']);
+  length.oninput=()=>lenLabel.textContent=length.value+' Zeichen';
+  sheet.append(el('div',{class:'field'},[el('label',{},['Länge']),length,lenLabel]));
+  const opts={upper:true,lower:true,digits:true,symbols:true};
+  const choices=[['upper','Großbuchstaben'],['lower','Kleinbuchstaben'],['digits','Zahlen'],['symbols','Sonderzeichen']];
+  choices.forEach(([key,label])=>{const line=el('label',{style:'display:flex;align-items:center;gap:9px;margin:10px 0;color:var(--text-1);font-size:13px;'}),cb=el('input',{type:'checkbox',checked:true});cb.onchange=()=>opts[key]=cb.checked;line.append(cb,document.createTextNode(label));sheet.append(line)});
+  const output=el('input',{type:'text',class:'input-mono',readonly:true,style:'width:100%;margin:12px 0;',value:''});
+  const strength=el('div',{class:'hint'},['Stärke: —']);
+  const make=()=>{output.value=AV.gen.entryPassword(Number(length.value),opts);strength.textContent='Stärke: '+AV.strength(output.value).label;};
+  make();sheet.append(output,strength);
+  const actions=el('div',{class:'btn-row',style:'margin-top:12px;'});
+  actions.append(el('button',{class:'btn btn-secondary',onclick:make},['Neu erzeugen']));
+  actions.append(el('button',{class:'btn btn-primary',onclick:async()=>{try{await navigator.clipboard.writeText(output.value);toast('Passwort kopiert','ok')}catch(e){output.select();toast('Bitte manuell kopieren','danger')}}},['Kopieren']));
+  sheet.append(actions,el('button',{class:'btn btn-ghost',style:'margin-top:8px;'},['Schließen']).also(b=>b.onclick=()=>overlay.remove()));
+  overlay.appendChild(sheet);overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove()});document.body.appendChild(overlay);
+}
+function openSecurityAudit(){
+  const entries=(AV.state.session.entries||[]).filter(e=>!e.deletedAt&&!e.archived&&e.password);
+  const weak=entries.filter(e=>AV.strength(e.password).score<60);
+  const map=new Map();entries.forEach(e=>{const k=e.password;if(!map.has(k))map.set(k,[]);map.get(k).push(e)});
+  const duplicateGroups=[...map.values()].filter(g=>g.length>1);
+  const now=Date.now(),old=entries.filter(e=>{const stamp=e.updatedAt||e.createdAt||now;return now-stamp>180*86400000});
+  const overlay=el('div',{class:'overlay'}),sheet=el('div',{class:'sheet'});
+  sheet.appendChild(el('h3',{style:'font-size:18px;margin-bottom:6px;'},['Sicherheitscheck']));
+  sheet.appendChild(el('p',{style:'font-size:12px;color:var(--text-2);margin-bottom:14px;'},['Die Prüfung läuft vollständig auf diesem Gerät. Passwörter werden dafür nicht an einen Server übertragen.']));
+  const grid=el('div',{class:'feature-grid'});
+  [[entries.length,'Geprüfte Passwörter'],[weak.length,'Schwach'],[duplicateGroups.reduce((n,g)=>n+g.length,0),'Doppelt verwendet'],[old.length,'Seit 180+ Tagen unverändert']].forEach(([n,l])=>grid.append(el('div',{class:'feature-stat'},[el('b',{},[String(n)]),el('span',{},[l])])));
+  sheet.append(grid);
+  const addGroup=(title,items,desc)=>{sheet.appendChild(el('div',{class:'section-title'},[title]));if(!items.length){sheet.appendChild(el('p',{style:'font-size:12px;color:var(--ok);margin:6px 0 12px;'},[desc]));return}items.forEach(e=>{const row=el('button',{class:'btn btn-secondary',style:'justify-content:space-between;margin:5px 0;text-align:left;'},[el('span',{},[e.title]),el('span',{style:'font-size:11px;color:var(--text-2);'},['Öffnen'])]);row.onclick=()=>{overlay.remove();openEntryDetail(e.id)};sheet.append(row)})};
+  addGroup('Schwache Passwörter',weak,'Keine schwachen Passwörter erkannt.');
+  addGroup('Alte Passwörter',old,'Keine seit über 180 Tagen unveränderten Passwörter.');
+  sheet.appendChild(el('div',{class:'section-title'},['Doppelte Passwörter']));
+  if(!duplicateGroups.length)sheet.appendChild(el('p',{style:'font-size:12px;color:var(--ok);'},['Keine identischen Passwörter mehrfach verwendet.']));
+  else duplicateGroups.forEach(group=>{const row=el('div',{class:'panel',style:'margin:6px 0;'},[el('b',{},[group.length+' Einträge verwenden dasselbe Passwort'])]);group.forEach(e=>row.appendChild(el('button',{class:'btn btn-ghost',style:'display:flex;width:100%;justify-content:flex-start;'},[e.title]).also(b=>b.onclick=()=>{overlay.remove();openEntryDetail(e.id)})));sheet.append(row)});
+  sheet.appendChild(el('button',{class:'btn btn-primary',style:'margin-top:16px;'},['Fertig']).also(b=>b.onclick=()=>overlay.remove()));
+  overlay.appendChild(sheet);overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove()});document.body.appendChild(overlay);
+}
+
 function vaultTabView(){
   const c = el('div',{});
   const meta = AV.store.loadMeta();
@@ -1741,10 +1817,18 @@ function vaultTabView(){
     ]));
   }
 
-  const headRow = el('div',{style:'display:flex; align-items:center; justify-content:space-between; margin:18px 0 14px;'});
+  const headRow = el('div',{style:'display:flex; align-items:center; justify-content:space-between; margin:18px 0 14px;gap:8px;'});
   headRow.appendChild(el('h2',{style:'font-size:20px;'},['Gespeicherte Zugänge']));
-  headRow.appendChild(el('button',{class:'btn btn-primary btn-sm', onclick:()=>openEntryEditor(null)},[el('span',{html:svgIcon('plus',15)}),'Neu']));
-  c.appendChild(headRow);
+  const headActions=el('div',{style:'display:flex;gap:6px;'});
+  headActions.appendChild(el('button',{class:'btn btn-secondary btn-sm',onclick:openPasswordGenerator},[el('span',{html:svgIcon('dice',14)}),'Generator']));
+  headActions.appendChild(el('button',{class:'btn btn-primary btn-sm', onclick:()=>openEntryEditor(null)},[el('span',{html:svgIcon('plus',15)}),'Neu']));
+  headRow.appendChild(headActions);c.appendChild(headRow);
+  c.appendChild(el('div',{class:'panel',style:'margin-bottom:12px;'},[
+    el('div',{style:'display:flex;align-items:center;justify-content:space-between;gap:10px;'},[
+      el('div',{},[el('b',{},['Sicherheitscheck']),el('div',{style:'font-size:11.5px;color:var(--text-2);margin-top:3px;'},['Schwache und doppelt verwendete Passwörter lokal erkennen.'])]),
+      el('button',{class:'btn btn-secondary btn-sm',onclick:openSecurityAudit},['Prüfen'])
+    ])
+  ]));
 
   const entries = AV.state.session.entries || [];
   if(entries.length === 0){
