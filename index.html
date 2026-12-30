@@ -3025,7 +3025,8 @@ const _goToOriginal=window.goTo; window.goTo=function(route){const x=_goToOrigin
 /* =========================================================================
    BOOTSTRAP
    ========================================================================= */
-(async()=>{try{await AV.cloud.startupSync()}catch(e){console.warn('Auron Cloud-Startprüfung:',e)}render()})();
+render();
+(async()=>{try{await AV.cloud.startupSync();if(AV.store.exists()&&AV.state.route==='welcome')goTo('login')}catch(e){console.warn('Auron Cloud-Startprüfung:',e)}})();
 if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));}
 </script>
 <script src="./totp.js?v=2"></script>
