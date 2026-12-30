@@ -25,7 +25,7 @@
 
 **Auron Vault** ist ein lokal orientierter Passwort-Tresor, der direkt im Browser ausgeführt wird.
 
-Das Projekt verfolgt einen einfachen Grundsatz: **Sensible Zugangsdaten sollen möglichst unter der Kontrolle des Benutzers bleiben.** Deshalb benötigt Auron Vault keinen zentralen Cloud-Tresor und keinen Benutzeraccount.
+Das Projekt verfolgt einen einfachen Grundsatz: **Sensible Zugangsdaten sollen möglichst unter der Kontrolle des Benutzers bleiben.** Standardmäßig funktioniert Auron Vault lokal und ohne Konto. Optional kann ein Supabase-Konto für verschlüsselte Cloud-Synchronisierung zwischen Geräten verbunden werden.
 
 Die kryptografischen Funktionen werden über die native **Web Crypto API** des Browsers bereitgestellt.
 
@@ -38,7 +38,9 @@ Die kryptografischen Funktionen werden über die native **Web Crypto API** des B
 - 🔒 **AES-GCM** zur Verschlüsselung
 - 🧩 **PBKDF2** zur Schlüsselableitung
 - 🌐 Nutzung der **Web Crypto API** des Browsers
-- 💾 lokaler, browserbasierter Speicher für den Tresor
+- 💾 lokaler, browserbasierter Speicher als Standard
+- ☁️ optionale Supabase-Cloud-Synchronisierung: Upload erst nach Verschlüsselung im Browser
+- 🔐 Row Level Security: Cloud-Datensätze sind auf das jeweilige Konto beschränkt
 - 🔑 Master-Passwort, PIN und Codename als Zugangskomponenten
 - 🎲 integrierter Passwortgenerator
 - 📊 Passwort-Stärkeanzeige
@@ -66,10 +68,12 @@ Auron Vault ist nach einem **Local-First-Prinzip** aufgebaut.
 
 Das bedeutet:
 
-- Kein Benutzerkonto ist erforderlich.
-- Kein zentraler Cloud-Tresor ist Bestandteil der Anwendung.
-- Die Anwendung kann als statische Website über GitHub Pages betrieben werden.
-- Der Tresor wird browserseitig verarbeitet und gespeichert.
+- Ein Benutzerkonto ist für den lokalen Betrieb nicht erforderlich.
+- Die optionale Cloud-Funktion nutzt Supabase Auth und eine eigene, RLS-geschützte Tabelle.
+- Passwörter, Notizen und Ordner werden vor dem Upload mit dem vorhandenen AES-GCM-Vault-Schlüssel verschlüsselt.
+- Der Entschlüsselungsschlüssel wird nicht an Supabase übertragen; der Cloud-Server kann den Tresorinhalt nicht im Klartext lesen.
+- Ohne verbundenes Cloud-Konto bleibt der Tresor ausschließlich lokal.
+- Die Anwendung kann weiterhin als statische Website über GitHub Pages betrieben werden.
 
 Die tatsächliche Privatsphäre und Sicherheit hängt trotzdem von der verwendeten Hardware, dem Betriebssystem, dem Browser und dessen Umgebung ab.
 
@@ -82,9 +86,10 @@ Die tatsächliche Privatsphäre und Sicherheit hängt trotzdem von der verwendet
 | Verschlüsselung | AES-GCM |
 | Schlüsselableitung | PBKDF2 |
 | Hosting | GitHub Pages |
-| Speicherung | Browser / lokaler Speicher |
+| Optionale Cloud | Supabase Auth + Postgres mit RLS |
+| Speicherung | Browser / lokal; optional verschlüsselter Cloud-Container |
 
-Auron Vault benötigt für seine Kernfunktionen keinen eigenen Backend-Server.
+Auron Vault benötigt für den lokalen Betrieb keinen Backend-Server. Die optionale Cloud-Funktion verwendet Supabase als Speicher- und Authentifizierungsdienst.
 
 ## 📊 Projektstatus
 
@@ -156,3 +161,11 @@ Das Projekt befindet sich in aktiver Weiterentwicklung und soll zu einem transpa
   <strong>Auron Vault</strong><br>
   Privatsphäre zuerst. Sicherheit durch Transparenz.
 </p>
+
+## ☁️ Optionale Cloud-Synchronisierung
+
+In den Einstellungen kann ein Supabase-Konto verbunden oder erstellt werden. Nach der Anmeldung werden lokale Änderungen automatisch synchronisiert. Auf einem weiteren Gerät kann der verschlüsselte Tresor geladen werden. Wenn bereits ein lokaler und ein Cloud-Tresor existieren, fragt Auron Vault vor dem Ersetzen nach.
+
+Die Tabelle `public.auron_vault_cloud` ist durch Row Level Security geschützt; zusätzlich sind anonyme Supabase-Sitzungen explizit ausgeschlossen. Im Repository liegt das SQL unter `supabase/migrations/`. Es wird ausschließlich der verschlüsselte Vault-Container übertragen. Die Cloud-Funktion ist optional und die lokale Nutzung bleibt unabhängig davon verfügbar.
+
+**Wichtiger Hinweis:** Die Cloud-Synchronisierung ist eine neue Beta-Funktion und wurde noch nicht unabhängig sicherheitsgeprüft. Vor der Nutzung mit echten Zugangsdaten sollte zunächst ein Test-Tresor mit unkritischen Daten verwendet und ein separates verschlüsseltes Backup aufbewahrt werden.
