@@ -1,9 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="Auron Vault Icon">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="Auron Vault">
   <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+    <linearGradient id="shield" x1="12%" y1="4%" x2="88%" y2="96%">
       <stop offset="0" stop-color="#5EEAD4"/>
       <stop offset="1" stop-color="#818CF8"/>
     </linearGradient>
+    <linearGradient id="letter" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#07141A"/>
+      <stop offset="1" stop-color="#10202B"/>
+    </linearGradient>
   </defs>
-  <path d="M50 6L90 24V50C90 74 72 90 50 96C28 90 10 74 10 50V24Z" fill="url(#g)"/>
+  <path d="M50 4 92 22v27c0 25-15.8 41.5-42 47C23.8 90.5 8 74 8 49V22L50 4Z" fill="url(#shield)"/>
+  <path d="M50 15 81 28v21c0 18.7-10.8 31.8-31 37.1C29.8 80.8 19 67.7 19 49V28l31-13Z" fill="none" stroke="#E8FFFC" stroke-opacity=".42" stroke-width="2"/>
+  <path d="M50 29 28.5 70h10.2l5-10h13l5 10h10.2L50 29Zm0 17.2 3.8 7.8h-7.6l3.8-7.8Z" fill="url(#letter)"/>
+  <path d="M50 61.5v8.8" stroke="#07141A" stroke-width="3.4" stroke-linecap="round"/>
 </svg>
