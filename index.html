@@ -2230,7 +2230,7 @@ function settingsTabView(){
     el('div',{html:svgIcon('alertTriangle',16)}),
     el('div',{},['Vor der endgültigen Löschung werden automatisch alle gespeicherten Passwörter durch neue, zufällige Werte ersetzt — damit niemand (auch nicht du selbst) sie danach wiederherstellen oder erraten kann.'])
   ]));
-  c.appendChild(el('button',{class:'btn btn-danger'},[el('span',{html:svgIcon('alertTriangle',16)}),' Konto & alle Daten unwiderruflich löschen']).also(b=>{
+  c.appendChild(el('button',{class:'btn btn-danger'},[el('span',{html:svgIcon('alertTriangle',16)}),' Lokalen Tresor unwiderruflich löschen']).also(b=>{
     b.addEventListener('click', ()=>openEmergencyDeleteFlow());
   }));
 
@@ -2403,9 +2403,9 @@ function openEmergencyDeleteFlow(){
   const overlay = el('div',{class:'overlay'});
   const sheet = el('div',{class:'sheet'});
   sheet.appendChild(el('div',{style:'width:52px;height:52px;border-radius:15px;background:var(--danger-dim);display:flex;align-items:center;justify-content:center;color:var(--danger);margin-bottom:16px;', html:svgIcon('alertTriangle',24)}));
-  sheet.appendChild(el('h3',{style:'font-size:18px; margin-bottom:8px; color:var(--danger);'},['Konto & alle Daten löschen']));
+  sheet.appendChild(el('h3',{style:'font-size:18px; margin-bottom:8px; color:var(--danger);'},['Lokalen Tresor löschen']));
   sheet.appendChild(el('p',{style:'font-size:13.5px; color:var(--text-1); line-height:1.6; margin-bottom:14px;'},[
-    `Es werden zuerst alle ${AV.state.session.entries.length} gespeicherten Passwörter automatisch durch zufällige, unbrauchbare Werte überschrieben. Danach werden Tresor, Master-Passwort, Codename, PIN und Recovery-Code endgültig aus dem lokalen Speicher entfernt.`
+    `Es werden zuerst alle ${AV.state.session.entries.length} gespeicherten Passwörter automatisch durch zufällige, unbrauchbare Werte überschrieben. Danach werden Tresor, Master-Passwort, Codename, PIN und Recovery-Code endgültig aus diesem Browser entfernt. Dein Supabase-Login wird hier nicht gelöscht.`
   ]));
   sheet.appendChild(el('div',{class:'alert alert-danger', style:'margin-bottom:18px;'},[
     el('div',{html:svgIcon('alertTriangle',16)}),
@@ -2415,7 +2415,7 @@ function openEmergencyDeleteFlow(){
   const input = el('input',{type:'text', placeholder:'LÖSCHEN eingeben zum Bestätigen', class:'input-mono'});
   sheet.appendChild(el('div',{class:'field'},[el('label',{},['Zum Bestätigen „LÖSCHEN“ eingeben']), input]));
 
-  const btn = el('button',{class:'btn btn-danger'},['Passwörter überschreiben & Konto löschen']);
+  const btn = el('button',{class:'btn btn-danger'},['Lokalen Tresor löschen']);
   btn.disabled = true;
   input.addEventListener('input', ()=>{ btn.disabled = input.value.trim().toUpperCase() !== 'LÖSCHEN'; });
   btn.addEventListener('click', async ()=>{
@@ -2435,7 +2435,7 @@ function openEmergencyDeleteFlow(){
     AV.state.session = { unlocked:false, vaultKey:null, entries:[], notes:[], failedAttempts:0, recoveryLockActive:false };
     overlay.remove();
     goTo('welcome');
-    toast('Konto vollständig gelöscht');
+    toast('Lokaler Tresor vollständig gelöscht');
   });
   sheet.appendChild(btn);
   sheet.appendChild(el('button',{class:'btn btn-ghost', style:'margin-top:10px; align-self:center; display:flex; margin-left:auto; margin-right:auto;', onclick:()=>overlay.remove()},['Abbrechen']));
