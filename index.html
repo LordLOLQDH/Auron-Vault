@@ -1888,7 +1888,13 @@ function openEntryEditor(entryId){
   const titleInput = el('input',{type:'text', placeholder:'z. B. GitHub', value: existing?.title||''});
   const userInput = el('input',{type:'text', placeholder:'Benutzername oder E-Mail', value: existing?.username||''});
   const urlInput = el('input',{type:'text', placeholder:'https://…', value: existing?.url||''});
-  const notesInput = el('textarea',{placeholder:'Notizen (optional)', rows:'2', style:'width:100%; background:var(--bg-3); border:1px solid var(--line); color:var(--text-0); border-radius:10px; padding:12px 14px; font-family:var(--sans); font-size:14.5px; resize:vertical;'});\n\n  const totpInput = el('input',{type:'text', class:'input-mono', placeholder:'otpauth://totp/...', value: existing?.totpUri||''});\n  const totpPreview = el('div',{class:'totp-box'});\n  function drawTotpPreview(){ totpPreview.innerHTML=''; if(!totpInput.value.trim()) return; try{ const cc=AuronTOTP.parse(totpInput.value); const wrap=el('div',{class:'totp-live'}),code=el('div',{class:'totp-code'},['------']),ring=el('div',{class:'totp-ring'}); const C=2*Math.PI*14; ring.innerHTML='<svg viewBox="0 0 32 32"><circle class="track" cx="16" cy="16" r="14"></circle><circle class="progress" cx="16" cy="16" r="14" stroke-dasharray="'+C+'"></circle></svg><span>--</span>'; wrap.append(code,ring,el('div',{style:'font-size:11px;color:var(--text-2)'},[cc.issuer||cc.label||'TOTP'])); totpPreview.append(wrap); const p=ring.querySelector('.progress'),t=ring.querySelector('span'); let last=-1; async function tick(){const now=Date.now(),left=cc.period-(now/1000%cc.period),bucket=Math.floor(now/1000/cc.period);t.textContent=Math.ceil(left);p.style.strokeDashoffset=C*(1-left/cc.period);if(bucket!==last){last=bucket;code.textContent=await AuronTOTP.code(totpInput.value,now)}} tick(); const timer=setInterval(tick,250); totpPreview.cleanup=()=>clearInterval(timer); }catch(e){totpPreview.append(el('div',{class:'alert alert-danger'},[e.message]))} }\n  totpInput.addEventListener('input',drawTotpPreview);\n
+  const notesInput = el('textarea',{placeholder:'Notizen (optional)', rows:'2', style:'width:100%; background:var(--bg-3); border:1px solid var(--line); color:var(--text-0); border-radius:10px; padding:12px 14px; font-family:var(--sans); font-size:14.5px; resize:vertical;'});
+
+  const totpInput = el('input',{type:'text', class:'input-mono', placeholder:'otpauth://totp/...', value: existing?.totpUri||''});
+  const totpPreview = el('div',{class:'totp-box'});
+  function drawTotpPreview(){ totpPreview.innerHTML=''; if(!totpInput.value.trim()) return; try{ const cc=AuronTOTP.parse(totpInput.value); const wrap=el('div',{class:'totp-live'}),code=el('div',{class:'totp-code'},['------']),ring=el('div',{class:'totp-ring'}); const C=2*Math.PI*14; ring.innerHTML='<svg viewBox="0 0 32 32"><circle class="track" cx="16" cy="16" r="14"></circle><circle class="progress" cx="16" cy="16" r="14" stroke-dasharray="'+C+'"></circle></svg><span>--</span>'; wrap.append(code,ring,el('div',{style:'font-size:11px;color:var(--text-2)'},[cc.issuer||cc.label||'TOTP'])); totpPreview.append(wrap); const p=ring.querySelector('.progress'),t=ring.querySelector('span'); let last=-1; async function tick(){const now=Date.now(),left=cc.period-(now/1000%cc.period),bucket=Math.floor(now/1000/cc.period);t.textContent=Math.ceil(left);p.style.strokeDashoffset=C*(1-left/cc.period);if(bucket!==last){last=bucket;code.textContent=await AuronTOTP.code(totpInput.value,now)}} tick(); const timer=setInterval(tick,250); totpPreview.cleanup=()=>clearInterval(timer); }catch(e){totpPreview.append(el('div',{class:'alert alert-danger'},[e.message]))} }
+  totpInput.addEventListener('input',drawTotpPreview);
+
   notesInput.value = existing?.notes||'';
 
   const pwWrap = el('div',{class:'input-wrap'});
@@ -1916,20 +1922,24 @@ function openEntryEditor(entryId){
     el('label',{},['Passwort']), pwWrap, strengthBar, strengthLabel,
     el('button',{class:'btn btn-secondary btn-sm', style:'margin-top:10px;', onclick:()=>{ pwInput.value = AV.gen.entryPassword(18); pwInput.type='text'; pwToggle.innerHTML=svgIcon('eyeOff',18); updateStrength(); }},[el('span',{html:svgIcon('dice',14)}),' Generieren'])
   ]));
-  sheet.appendChild(el('div',{class:'field'},[el('label',{},['Website (optional)']), urlInput]));\n  sheet.appendChild(el('div',{class:'field'},[el('label',{},['TOTP / Authenticator']),totpInput,el('div',{class:'hint'},['otpauth://totp/... einfügen. Der Code wird lokal berechnet und automatisch alle 30 Sekunden (oder nach period) erneuert.']),totpPreview]));\n  drawTotpPreview();
+  sheet.appendChild(el('div',{class:'field'},[el('label',{},['Website (optional)']), urlInput]));
+  sheet.appendChild(el('div',{class:'field'},[el('label',{},['TOTP / Authenticator']),totpInput,el('div',{class:'hint'},['otpauth://totp/... einfügen. Der Code wird lokal berechnet und automatisch alle 30 Sekunden (oder nach period) erneuert.']),totpPreview]));
+  drawTotpPreview();
   sheet.appendChild(el('div',{class:'field'},[el('label',{},['Notizen (optional)']), notesInput]));
   updateStrength();
 
   const row = el('div',{class:'btn-row', style:'margin-top:6px;'});
   const saveBtn = el('button',{class:'btn btn-primary'},[existing?'Speichern':'Hinzufügen']);
   saveBtn.addEventListener('click', async ()=>{
-    if(!titleInput.value.trim() || (!pwInput.value && !totpInput.value.trim())){ toast('Titel und Passwort oder TOTP erforderlich','danger'); return; }\n    if(totpInput.value.trim()){ try{ AuronTOTP.parse(totpInput.value); }catch(e){ toast(e.message,'danger'); return; }}
+    if(!titleInput.value.trim() || (!pwInput.value && !totpInput.value.trim())){ toast('Titel und Passwort oder TOTP erforderlich','danger'); return; }
+    if(totpInput.value.trim()){ try{ AuronTOTP.parse(totpInput.value); }catch(e){ toast(e.message,'danger'); return; }}
     if(existing){
       existing.title = titleInput.value.trim();
       existing.username = userInput.value.trim();
       existing.url = urlInput.value.trim();
       existing.notes = notesInput.value.trim();
-      existing.password = pwInput.value;\n      existing.totpUri = totpInput.value.trim();
+      existing.password = pwInput.value;
+      existing.totpUri = totpInput.value.trim();
       existing.updatedAt = Date.now();
     } else {
       AV.state.session.entries.push({
@@ -2010,7 +2020,8 @@ function openEntryDetail(entryId){
   }
 
   sheet.appendChild(detailRow('Benutzername', entry.username));
-  sheet.appendChild(detailRow('Passwort', entry.password, {maskable:true, masked:true}));\n  if(entry.totpUri){ try{ const cc=AuronTOTP.parse(entry.totpUri),box=el('div',{class:'totp-box'}),live=el('div',{class:'totp-live'}),code=el('div',{class:'totp-code'},['------']),ring=el('div',{class:'totp-ring'});const C=2*Math.PI*14;ring.innerHTML='<svg viewBox="0 0 32 32"><circle class="track" cx="16" cy="16" r="14"></circle><circle class="progress" cx="16" cy="16" r="14" stroke-dasharray="'+C+'"></circle></svg><span>--</span>';live.append(code,ring);box.append(el('div',{style:'font-size:11px;color:var(--text-2);margin-bottom:7px'},['Authenticator']),live);const p=ring.querySelector('.progress'),t=ring.querySelector('span');let last=-1;const tick=async()=>{const now=Date.now(),left=cc.period-(now/1000%cc.period),bucket=Math.floor(now/1000/cc.period);t.textContent=Math.ceil(left);p.style.strokeDashoffset=C*(1-left/cc.period);if(bucket!==last){last=bucket;code.textContent=await AuronTOTP.code(entry.totpUri,now)}};tick();const timer=setInterval(tick,250);box.append(el('button',{class:'btn btn-secondary btn-sm',style:'margin-top:8px',onclick:()=>copyToClipboard(code.textContent,'TOTP-Code')},['Code kopieren']));sheet.appendChild(box);overlay.addEventListener('remove',()=>clearInterval(timer)); }catch(e){} }
+  sheet.appendChild(detailRow('Passwort', entry.password, {maskable:true, masked:true}));
+  if(entry.totpUri){ try{ const cc=AuronTOTP.parse(entry.totpUri),box=el('div',{class:'totp-box'}),live=el('div',{class:'totp-live'}),code=el('div',{class:'totp-code'},['------']),ring=el('div',{class:'totp-ring'});const C=2*Math.PI*14;ring.innerHTML='<svg viewBox="0 0 32 32"><circle class="track" cx="16" cy="16" r="14"></circle><circle class="progress" cx="16" cy="16" r="14" stroke-dasharray="'+C+'"></circle></svg><span>--</span>';live.append(code,ring);box.append(el('div',{style:'font-size:11px;color:var(--text-2);margin-bottom:7px'},['Authenticator']),live);const p=ring.querySelector('.progress'),t=ring.querySelector('span');let last=-1;const tick=async()=>{const now=Date.now(),left=cc.period-(now/1000%cc.period),bucket=Math.floor(now/1000/cc.period);t.textContent=Math.ceil(left);p.style.strokeDashoffset=C*(1-left/cc.period);if(bucket!==last){last=bucket;code.textContent=await AuronTOTP.code(entry.totpUri,now)}};tick();const timer=setInterval(tick,250);box.append(el('button',{class:'btn btn-secondary btn-sm',style:'margin-top:8px',onclick:()=>copyToClipboard(code.textContent,'TOTP-Code')},['Code kopieren']));sheet.appendChild(box);overlay.addEventListener('remove',()=>clearInterval(timer)); }catch(e){} }
   if(entry.url) sheet.appendChild(detailRow('Website', entry.url));
   if(entry.notes) sheet.appendChild(detailRow('Notizen', entry.notes));
 
